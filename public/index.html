@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Merger Service</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .upload-area {
+            border: 2px dashed #ddd;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            background-color: #fafafa;
+        }
+        .upload-area.dragover {
+            border-color: #007bff;
+            background-color: #e3f2fd;
+        }
+        input[type="file"] {
+            margin: 10px 0;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .file-list {
+            margin: 20px 0;
+        }
+        .file-item {
+            background: #f8f9fa;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+            border-left: 4px solid #007bff;
+        }
+        .result {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📄 PDF Merger Service</h1>
+        <p>Upload multiple PDF files to merge them into a single document.</p>
+        
+        <div class="upload-area" id="uploadArea">
+            <p>Drag and drop PDF files here or click to select</p>
+            <input type="file" id="fileInput" multiple accept=".pdf" style="display: none;">
+            <button onclick="document.getElementById('fileInput').click()">Select PDF Files</button>
+        </div>
+        
+        <div class="file-list" id="fileList"></div>
+        
+        <div style="text-align: center;">
+            <button id="infoBtn" onclick="getPdfInfo()" disabled>Get PDF Info</button>
+            <button id="mergeBtn" onclick="mergePdfs()" disabled>Merge PDFs</button>
+            <button onclick="clearFiles()">Clear Files</button>
+        </div>
+        
+        <div id="result"></div>
+    </div>
+
+    <script>
+        let selectedFiles = [];
+        const fileInput = document.getElementById('fileInput');
+        const uploadArea = document.getElementById('uploadArea');
+        const fileList = document.getElementById('fileList');
+        const result = document.getElementById('result');
+        const infoBtn = document.getElementById('infoBtn');
+        const mergeBtn = document.getElementById('mergeBtn');
+
+        // File input change handler
+        fileInput.addEventListener('change', handleFiles);
+
+        // Drag and drop handlers
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = Array.from(e.dataTransfer.files).filter(file => file.type === 'application/pdf');
+            if (files.length > 0) {
+                selectedFiles = [...selectedFiles, ...files];
+                updateFileList();
+            }
+        });
+
+        function handleFiles(e) {
+            const files = Array.from(e.target.files);
+            selectedFiles = [...selectedFiles, ...files];
+            updateFileList();
+        }
+
+        function updateFileList() {
+            fileList.innerHTML = '';
+            selectedFiles.forEach((file, index) => {
+                const fileItem = document.createElement('div');
+                fileItem.className = 'file-item';
+                fileItem.innerHTML = `
+                    <strong>${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)
+                    <button onclick="removeFile(${index})" style="float: right; background: #dc3545; padding: 5px 10px; font-size: 12px;">Remove</button>
+                `;
+                fileList.appendChild(fileItem);
+            });
+
+            // Enable/disable buttons
+            const hasFiles = selectedFiles.length > 0;
+            const canMerge = selectedFiles.length >= 2;
+            infoBtn.disabled = !hasFiles;
+            mergeBtn.disabled = !canMerge;
+        }
+
+        function removeFile(index) {
+            selectedFiles.splice(index, 1);
+            updateFileList();
+        }
+
+        function clearFiles() {
+            selectedFiles = [];
+            fileInput.value = '';
+            updateFileList();
+            result.innerHTML = '';
+        }
+
+        async function getPdfInfo() {
+            if (selectedFiles.length === 0) return;
+
+            const formData = new FormData();
+            selectedFiles.forEach(file => {
+                formData.append('pdfs', file);
+            });
+
+            try {
+                showResult('Getting PDF information...', 'info');
+                
+                const response = await fetch('/pdf-merger/info', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    showResult(`
+                        <h3>PDF Information</h3>
+                        <p><strong>Total Files:</strong> ${data.totalFiles}</p>
+                        <p><strong>Total Pages:</strong> ${data.totalPages}</p>
+                        <h4>File Details:</h4>
+                        ${data.files.map(file => `
+                            <div style="margin: 10px 0; padding: 10px; background: #f8f9fa; border-radius: 5px;">
+                                <strong>${file.filename}</strong><br>
+                                Pages: ${file.pageCount} | Size: ${(file.size / 1024).toFixed(1)} KB
+                                ${file.title ? `<br>Title: ${file.title}` : ''}
+                            </div>
+                        `).join('')}
+                    `, 'success');
+                } else {
+                    const error = await response.text();
+                    showResult(`Error: ${error}`, 'error');
+                }
+            } catch (error) {
+                showResult(`Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function mergePdfs() {
+            if (selectedFiles.length < 2) return;
+
+            const formData = new FormData();
+            selectedFiles.forEach(file => {
+                formData.append('pdfs', file);
+            });
+
+            try {
+                showResult('Merging PDFs...', 'info');
+                
+                const response = await fetch('/pdf-merger/merge', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (response.ok) {
+                    const blob = await response.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'merged-document.pdf';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    window.URL.revokeObjectURL(url);
+                    
+                    showResult(`
+                        <h3>✅ PDFs Merged Successfully!</h3>
+                        <p>The merged PDF has been downloaded to your computer.</p>
+                        <p><strong>Merged ${selectedFiles.length} files</strong></p>
+                    `, 'success');
+                } else {
+                    const error = await response.text();
+                    showResult(`Error: ${error}`, 'error');
+                }
+            } catch (error) {
+                showResult(`Error: ${error.message}`, 'error');
+            }
+        }
+
+        function showResult(message, type) {
+            result.innerHTML = `<div class="result ${type}">${message}</div>`;
+        }
+    </script>
+</body>
+</html>
